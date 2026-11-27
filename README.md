@@ -143,7 +143,9 @@ is asynchronous and depends on APNs and the device being online.
    SAMSUNG_CARD_TYPE_ID=your-card-type-id
    ```
 
-Wallet providers are **optional** — the app runs normally without any credentials; the wallet buttons simply report that the provider is not configured.
+Wallet providers are **optional** — the app runs normally without credentials.
+Buttons are hidden until the required settings are present; credentials and
+provider connectivity are validated when the button is used.
 
 ---
 

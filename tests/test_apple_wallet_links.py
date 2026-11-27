@@ -9,7 +9,7 @@ from flask_wtf.csrf import generate_csrf
 
 from app import create_app
 from app.extensions import db
-from app.models import Admin, ApplePassLink, Customer
+from app.models import Admin, ApplePassLink, Customer, WalletCard
 
 
 class AppleWalletLinkTests(unittest.TestCase):
@@ -168,6 +168,96 @@ class AppleWalletLinkTests(unittest.TestCase):
             self.assertEqual(self.create_link().status_code, 200)
             self.assertEqual(ApplePassLink.query.count(), 1)
             self.assertEqual(self.app.test_client().get(old_path).status_code, 404)
+
+    def test_customer_wallet_buttons_follow_independent_configuration(self):
+        provider_settings = {
+            "google": {
+                "GOOGLE_WALLET_ISSUER_ID": "issuer",
+                "GOOGLE_WALLET_CLASS_SUFFIX": "loyalty_card",
+                "GOOGLE_SERVICE_ACCOUNT_FILE": "/nonexistent/credentials.json",
+            },
+            "apple": {
+                "APPLE_PASS_TYPE_ID": "pass.example.loyalty",
+                "APPLE_TEAM_ID": "team",
+                "APPLE_CERT_PEM": "certificate",
+                "APPLE_KEY_PEM": "key",
+                "APPLE_WWDR_PEM": "wwdr",
+                "APP_BASE_URL": "https://wallet.example",
+            },
+            "samsung": {
+                "SAMSUNG_SERVICE_ID": "service",
+                "SAMSUNG_API_KEY": "key",
+                "SAMSUNG_CARD_TYPE_ID": "card",
+            },
+        }
+        all_settings = {
+            key: value for settings in provider_settings.values() for key, value in settings.items()
+        }
+        db.session.add(WalletCard(customer_id="customer-1", wallet_type="apple"))
+        db.session.commit()
+
+        def page():
+            response = self.client.get("/customers/customer-1")
+            self.assertEqual(response.status_code, 200)
+            return response.get_data(as_text=True)
+
+        with patch("app.routes.customer._get_config", return_value={}):
+            self.app.config.update({key: "" for key in all_settings})
+            html = page()
+            self.assertIn("No wallet providers are configured.", html)
+            for provider in provider_settings:
+                self.assertNotIn(f"btn-{provider}", html)
+
+            for provider, settings in provider_settings.items():
+                with self.subTest(only_provider=provider):
+                    self.app.config.update({key: "" for key in all_settings})
+                    self.app.config.update(settings)
+                    html = page()
+                    for candidate in provider_settings:
+                        if candidate == provider:
+                            self.assertIn(f"btn-{candidate}", html)
+                        else:
+                            self.assertNotIn(f"btn-{candidate}", html)
+
+            self.app.config.update(all_settings)
+            html = page()
+            for provider in provider_settings:
+                self.assertIn(f"btn-{provider}", html)
+            apple_button = html.split('class="btn btn-wallet btn-apple"', 1)[1].split("</button>", 1)[0]
+            self.assertIn("✓", apple_button)
+            self.assertNotIn("No wallet providers are configured.", html)
+            self.app.config["APP_BASE_URL"] = "not-a-url"
+            self.assertIn("btn-apple", page())
+
+            for provider, settings in provider_settings.items():
+                for missing_key in settings:
+                    with self.subTest(provider=provider, missing_key=missing_key):
+                        self.app.config.update(all_settings)
+                        self.app.config[missing_key] = "   "
+                        html = page()
+                        for candidate in provider_settings:
+                            if candidate == provider:
+                                self.assertNotIn(f"btn-{candidate}", html)
+                            else:
+                                self.assertIn(f"btn-{candidate}", html)
+
+            self.assertEqual(WalletCard.query.filter_by(customer_id="customer-1").count(), 1)
+
+    def test_missing_samsung_card_type_and_empty_google_suffix_report_configuration_error(self):
+        self.app.config.update(
+            SAMSUNG_SERVICE_ID="service",
+            SAMSUNG_API_KEY="key",
+            SAMSUNG_CARD_TYPE_ID="",
+            GOOGLE_WALLET_ISSUER_ID="issuer",
+            GOOGLE_SERVICE_ACCOUNT_FILE="/nonexistent/credentials.json",
+            GOOGLE_WALLET_CLASS_SUFFIX="",
+        )
+        for provider in ("google", "samsung"):
+            with self.subTest(provider=provider):
+                response = self.client.get(f"/wallet/{provider}/customer-1")
+                self.assertEqual(response.status_code, 503)
+                self.assertIn("not configured", response.get_json()["error"])
+        self.assertEqual(WalletCard.query.count(), 0)
 
 
 if __name__ == "__main__":

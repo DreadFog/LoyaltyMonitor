@@ -174,6 +174,9 @@ This directory holds sensitive wallet provider credentials. Files here are **NOT
 ## Notes
 
 - **All wallet credentials are optional.** The app runs fine without any of them.
-- If a wallet provider is not configured, the corresponding buttons on the customer detail page will show a "not configured" message.
+- A wallet provider's button is hidden until its required settings are present.
+  This includes `APP_BASE_URL` for Apple Wallet. The Google class suffix defaults
+  to `loyalty_card`. Presence checks do not validate URLs, credential files, or
+  provider connectivity; those are checked when the button is used.
 - **Never commit these files to Git** — they're in `.gitignore` for security.
 - For Docker, mount `wallet_data` as a volume to persist credentials across container restarts.

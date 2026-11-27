@@ -7,12 +7,29 @@ import os
 from flask import current_app
 
 
+WALLET_REQUIRED_CONFIG = {
+    "google": (
+        "GOOGLE_WALLET_ISSUER_ID", "GOOGLE_WALLET_CLASS_SUFFIX", "GOOGLE_SERVICE_ACCOUNT_FILE"
+    ),
+    "apple": (
+        "APPLE_PASS_TYPE_ID", "APPLE_TEAM_ID", "APPLE_CERT_PEM", "APPLE_KEY_PEM",
+        "APPLE_WWDR_PEM", "APP_BASE_URL"
+    ),
+    "samsung": ("SAMSUNG_SERVICE_ID", "SAMSUNG_API_KEY", "SAMSUNG_CARD_TYPE_ID"),
+}
+
+
+def is_wallet_configured(wallet_type: str) -> bool:
+    values = (current_app.config.get(key) for key in WALLET_REQUIRED_CONFIG[wallet_type])
+    return all(isinstance(value, str) and bool(value.strip()) for value in values)
+
+
 def get_google_wallet_service():
     issuer_id = current_app.config.get("GOOGLE_WALLET_ISSUER_ID", "")
     class_suffix = current_app.config.get("GOOGLE_WALLET_CLASS_SUFFIX", "loyalty_card")
     sa_file = current_app.config.get("GOOGLE_SERVICE_ACCOUNT_FILE", "")
 
-    if not issuer_id or not sa_file:
+    if not is_wallet_configured("google"):
         return None
 
     try:
@@ -30,7 +47,7 @@ def get_apple_wallet_service():
     key_pem = current_app.config.get("APPLE_KEY_PEM", "")
     wwdr_pem = current_app.config.get("APPLE_WWDR_PEM", "")
 
-    if not (pass_type_id and team_id):
+    if not is_wallet_configured("apple"):
         return None
 
     # Accept either a file path or PEM content directly
@@ -60,7 +77,7 @@ def get_samsung_wallet_service():
     api_key = current_app.config.get("SAMSUNG_API_KEY", "")
     card_type_id = current_app.config.get("SAMSUNG_CARD_TYPE_ID", "")
 
-    if not (service_id and api_key):
+    if not is_wallet_configured("samsung"):
         return None
 
     try:

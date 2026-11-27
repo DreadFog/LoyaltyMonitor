@@ -22,6 +22,7 @@ import qrcode.constants
 from app.extensions import db
 from app.models import ApplePassRegistration, Customer, PointTransaction, WalletCard
 from app.permissions import admin_required
+from app.wallet import WALLET_REQUIRED_CONFIG, is_wallet_configured
 from app.wallet.apple_updates import mark_customer_pass_updated
 from app.loyalty import (
     load_config,
@@ -359,6 +360,11 @@ def customer_detail(customer_id: str):
     )
 
     wallet_types = {c.wallet_type for c in customer.wallet_cards}
+    available_wallets = {
+        wallet_type
+        for wallet_type in WALLET_REQUIRED_CONFIG
+        if is_wallet_configured(wallet_type)
+    }
 
     return render_template(
         "customer_detail.html",
@@ -370,6 +376,7 @@ def customer_detail(customer_id: str):
         available_rewards=available_rewards,
         transactions=transactions,
         wallet_types=wallet_types,
+        available_wallets=available_wallets,
         formatted_phone_number=format_phone_number(customer.phone_number, config),
     )
 

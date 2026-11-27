@@ -55,7 +55,9 @@ def google_wallet(customer_id: str):
             {
                 "error": (
                     "Google Wallet is not configured. "
-                    "Set GOOGLE_WALLET_ISSUER_ID and GOOGLE_SERVICE_ACCOUNT_FILE."
+                    "Set GOOGLE_WALLET_ISSUER_ID and GOOGLE_SERVICE_ACCOUNT_FILE, "
+                    "and ensure GOOGLE_WALLET_CLASS_SUFFIX is not empty "
+                    "(default: loyalty_card)."
                 )
             }
         ), 503
@@ -148,7 +150,7 @@ def _apple_not_configured():
         {
             "error": (
                 "Apple Wallet is not configured. "
-                "Set APPLE_PASS_TYPE_ID, APPLE_TEAM_ID, and certificate paths."
+                "Set APPLE_PASS_TYPE_ID, APPLE_TEAM_ID, certificate paths, and APP_BASE_URL."
             )
         }
     ), 503
