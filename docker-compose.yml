@@ -1,6 +1,7 @@
 services:
   web:
     container_name: loyaltymonitor-web
+    image: loyaltymonitor-web
     build: .
     # ports:
     #   - "5020:5000"
@@ -14,6 +15,22 @@ services:
     volumes:
       - ./config:/app/config:ro
       - ./app/wallet_data:/app/wallet_data
+    restart: unless-stopped
+
+  apple-wallet-worker:
+    image: loyaltymonitor-web
+    entrypoint: ["python", "-m", "app.wallet.apple_push_worker"]
+    networks:
+      - internal_network
+    env_file:
+      - .env
+    depends_on:
+      web:
+        condition: service_started
+      db:
+        condition: service_healthy
+    volumes:
+      - ./app/wallet_data:/app/wallet_data:ro
     restart: unless-stopped
 
   db:

@@ -20,8 +20,9 @@ import qrcode
 import qrcode.constants
 
 from app.extensions import db
-from app.models import Customer, PointTransaction, WalletCard
+from app.models import ApplePassRegistration, Customer, PointTransaction, WalletCard
 from app.permissions import admin_required
+from app.wallet.apple_updates import mark_customer_pass_updated
 from app.loyalty import (
     load_config,
     get_config_tracks,
@@ -403,10 +404,13 @@ def edit_customer(customer_id: str):
                 "edit_customer.html", customer=customer, config=config
             )
 
+        name_changed = (customer.first_name, customer.last_name) != (first_name, last_name)
         customer.email = email
         customer.first_name = first_name
         customer.last_name = last_name
         customer.phone_number = phone_number
+        if name_changed:
+            mark_customer_pass_updated(customer.id)
         db.session.commit()
 
         flash("Customer details updated.", "success")
@@ -465,6 +469,7 @@ def add_points(customer_id: str):
             track_id=track_id,
         )
     )
+    mark_customer_pass_updated(customer.id)
     db.session.commit()
 
     try:
@@ -542,6 +547,7 @@ def scan_credit(customer_id: str):
 
     customer.track_points = tp
     customer.points = sum(tp.values())
+    mark_customer_pass_updated(customer.id)
     db.session.commit()
 
     try:
@@ -607,6 +613,7 @@ def cashout(customer_id: str):
             track_id=track_id,
         )
     )
+    mark_customer_pass_updated(customer.id)
     db.session.commit()
 
     try:
@@ -629,7 +636,15 @@ def cashout(customer_id: str):
 def delete_customer(customer_id: str):
     customer = db.get_or_404(Customer, customer_id)
     customer_name = customer.display_name
+    devices = (
+        [registration.device for registration in customer.apple_pass.registrations]
+        if customer.apple_pass else []
+    )
     db.session.delete(customer)
+    db.session.flush()
+    for device in devices:
+        if not ApplePassRegistration.query.filter_by(device_id=device.library_id).first():
+            db.session.delete(device)
     db.session.commit()
     flash(f'Customer "{customer_name}" has been deleted.', "success")
     return redirect(url_for("customer.list_customers"))

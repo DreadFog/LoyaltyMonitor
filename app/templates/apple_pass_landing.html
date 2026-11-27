@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Carte de fidélité{% if not expired %} — {{ organization_name }}{% endif %}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px 16px;
+      background: #f3f4f6;
+      color: #202124;
+      font: 16px/1.5 system-ui, -apple-system, sans-serif;
+    }
+    main {
+      max-width: 480px;
+      margin: 5vh auto;
+      padding: 28px 24px;
+      background: white;
+      border-radius: 16px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, .08);
+    }
+    h1 { margin: 0 0 8px; font-size: 1.65rem; line-height: 1.2; }
+    h2 { margin: 28px 0 8px; font-size: 1.1rem; }
+    p { margin: 0 0 16px; }
+    ol { padding-left: 1.4em; }
+    li + li { margin-top: 8px; }
+    .organization { color: #555; font-weight: 600; }
+    .button {
+      display: block;
+      padding: 14px 18px;
+      border-radius: 10px;
+      background: #111;
+      color: white;
+      text-align: center;
+      text-decoration: none;
+      font-weight: 700;
+    }
+    .button:focus-visible { outline: 3px solid #1976d2; outline-offset: 3px; }
+    .note { margin-top: 20px; color: #555; font-size: .9rem; }
+  </style>
+</head>
+<body>
+  <main>
+    {% if expired %}
+    <h1>Lien indisponible</h1>
+    <p>Ce lien est invalide ou a expiré. Demandez un nouveau QR code à votre commerçant.</p>
+    {% else %}
+    <p class="organization">{{ organization_name }}</p>
+    <h1>Votre carte de fidélité</h1>
+    <p>{{ program_description }}</p>
+    <a class="button" href="{{ download_url }}">Ajouter à Apple Wallet</a>
+    <h2>Comment ajouter votre carte</h2>
+    <ol>
+      <li>Sur votre iPhone, touchez « Ajouter à Apple Wallet ».</li>
+      <li>Vérifiez votre carte, puis touchez « Ajouter ».</li>
+      <li>Retrouvez ensuite votre carte dans l’application Cartes (Wallet).</li>
+    </ol>
+    <p class="note">Ce lien est valable 24 heures après sa création. Si nécessaire, demandez un nouveau QR code à votre commerçant.</p>
+    {% endif %}
+  </main>
+</body>
+</html>

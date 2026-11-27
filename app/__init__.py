@@ -22,8 +22,11 @@ def migrate_database() -> None:
                 text("ALTER TABLE admins ADD COLUMN role VARCHAR(20) NOT NULL DEFAULT 'admin'")
             )
 
-    if "customers" in table_names or "admins" in table_names:
-        db.session.commit()
+    from app.models import AppleUpdateClock
+
+    if "apple_update_clock" in table_names and db.session.get(AppleUpdateClock, 1) is None:
+        db.session.add(AppleUpdateClock(id=1, value=0))
+    db.session.commit()
 
 
 def create_app() -> Flask:
@@ -82,10 +85,13 @@ def create_app() -> Flask:
     from app.routes.admin import admin_bp
     from app.routes.customer import customer_bp
     from app.routes.wallet import wallet_bp
+    from app.routes.apple_pass_service import apple_pass_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(admin_bp, url_prefix="/admin")
     app.register_blueprint(customer_bp, url_prefix="/customers")
     app.register_blueprint(wallet_bp, url_prefix="/wallet")
+    csrf.exempt(apple_pass_bp)
+    app.register_blueprint(apple_pass_bp, url_prefix="/apple-pass")
 
     return app

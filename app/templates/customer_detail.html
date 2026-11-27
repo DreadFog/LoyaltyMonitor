@@ -85,11 +85,10 @@
             <i class="fab fa-google me-1"></i>Google Wallet
             {% if 'google' in wallet_types %}<span class="badge bg-light text-dark ms-1">✓</span>{% endif %}
           </button>
-          <a href="{{ url_for('wallet.apple_wallet', customer_id=customer.id) }}"
-             class="btn btn-wallet btn-apple" title="Add to Apple Wallet">
+          <button class="btn btn-wallet btn-apple" onclick="addToWallet('apple')" title="Add to Apple Wallet">
             <i class="fab fa-apple me-1"></i>Apple Wallet
             {% if 'apple' in wallet_types %}<span class="badge bg-light text-dark ms-1">✓</span>{% endif %}
-          </a>
+          </button>
           <button class="btn btn-wallet btn-samsung" onclick="addToWallet('samsung')" title="Add to Samsung Wallet">
             <i class="fas fa-mobile-screen me-1"></i>Samsung Wallet
             {% if 'samsung' in wallet_types %}<span class="badge bg-light text-dark ms-1">✓</span>{% endif %}
@@ -321,14 +320,20 @@
   }
 
   function addToWallet(type) {
-    fetch(`/wallet/${type}/${CUSTOMER_ID}`, { headers: { "X-CSRFToken": getCsrfToken() } })
-      .then(r => r.json())
+    const request = type === "apple"
+      ? postJSON(`/wallet/apple/${CUSTOMER_ID}/link`, {})
+      : fetch(`/wallet/${type}/${CUSTOMER_ID}`, { headers: { "X-CSRFToken": getCsrfToken() } })
+          .then(r => r.json());
+    request
       .then(data => {
         if (data.error) {
           showAlert(data.error, data.error.includes("not configured") ? "warning" : "danger");
           return;
         }
-        if (type === "google" && data.save_link) {
+        if (type === "apple" && data.save_link) {
+          showWalletQr("Apple Wallet", data.save_link,
+            "Ask the customer to scan this QR code to add their pass to Apple Wallet. The link expires in 24 hours.");
+        } else if (type === "google" && data.save_link) {
           showWalletQr("Google Wallet", data.save_link,
             "Ask the customer to scan this QR code to add their pass to Google Wallet.");
         } else if (type === "samsung" && data.add_link) {

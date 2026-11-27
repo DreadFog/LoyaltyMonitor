@@ -108,6 +108,12 @@ This directory holds sensitive wallet provider credentials. Files here are **NOT
    ```bash
    cp apple-cert.pem apple-key.pem apple-wwdr.pem app/wallet_data/
    ```
+   Configure a square icon and optional logo and strip PNGs using
+   `apple_wallet_images` in the loyalty JSON configuration. Without a configured
+   icon, the app uses `app/wallet_data/icon.png`. The app generates the required
+   Wallet image sizes; see the main README for paths and update behavior.
+   Apple pass colors can be configured with `apple_wallet_colors` in the loyalty
+   JSON configuration; see the main README for the format and update behavior.
 
 7. **Update `.env`**
    ```
@@ -117,6 +123,25 @@ This directory holds sensitive wallet provider credentials. Files here are **NOT
    APPLE_KEY_PEM=/app/wallet_data/apple-key.pem
    APPLE_WWDR_PEM=/app/wallet_data/apple-wwdr.pem
    ```
+   Set `APP_BASE_URL` to the public HTTPS app URL reachable by customers and
+   Apple Wallet.    Apple Wallet QR codes link to a French landing page with a pass download
+   button. The bearer link is valid for 24 hours; anyone with the link can
+   download the pass until it expires. Expired pass
+   records are removed when a new Apple Wallet link is created.
+   The pass shows the first two loyalty tracks in separate fields on the front
+   and all tracks on the back.
+
+8. **Run the Update Worker**
+   - Start all services with `docker compose up -d --build`. The
+     `apple-wallet-worker` service uses the pass certificate and key to send
+     update notifications through production APNs, and retries failures.
+   - Make sure the worker can reach `api.push.apple.com` on port 443 and the
+     Wallet web service is publicly reachable over HTTPS.
+   - View delivery failures with `docker compose logs apple-wallet-worker`.
+   - Previously issued passes and QR links lack update support; generate a new
+     link and add the pass again. Pass updates are asynchronous.
+   - Protect database backups and HTTP access logs, which can contain pass or
+     device credentials. Restart the worker when renewing the certificate.
 
 ---
 

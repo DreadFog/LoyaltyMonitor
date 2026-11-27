@@ -26,7 +26,11 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import re
 import zipfile
+from pathlib import Path
+from typing import TypedDict
+from urllib.parse import urlsplit
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -34,6 +38,16 @@ from cryptography.hazmat.primitives.serialization.pkcs7 import (
     PKCS7Options,
     PKCS7SignatureBuilder,
 )
+from PIL import Image, ImageOps
+
+
+ICON_PATH = Path(__file__).resolve().parent.parent / "wallet_data" / "icon.png"
+
+
+class AppleWalletTrack(TypedDict):
+    name: str
+    points: int
+    status: str
 
 
 class AppleWalletService:
@@ -57,12 +71,122 @@ class AppleWalletService:
         self,
         customer_id: str,
         customer_name: str,
-        points: int,
-        status_message: str,
+        tracks: list[AppleWalletTrack],
         program_name: str,
         organization_name: str,
+        *,
+        web_service_url: str | None = None,
+        authentication_token: str | None = None,
+        colors: dict[str, str] | None = None,
+        images: dict[str, Path] | None = None,
+        business_phone: str = "",
+        business_website: str = "",
+        member_label: str = "Member",
     ) -> io.BytesIO:
         """Build and return an in-memory .pkpass ZIP buffer."""
+        if not tracks:
+            raise ValueError("An Apple Wallet pass requires at least one loyalty track.")
+        if not isinstance(member_label, str) or not member_label.strip():
+            raise ValueError("apple_wallet_member_label must be a non-empty string.")
+        member_label = member_label.strip()
+
+        color_defaults = {
+            "foreground_color": ("foregroundColor", "rgb(255, 255, 255)"),
+            "background_color": ("backgroundColor", "rgb(22, 40, 130)"),
+            "label_color": ("labelColor", "rgb(200, 210, 255)"),
+        }
+        if colors is None:
+            colors = {}
+        if not isinstance(colors, dict) or colors.keys() - color_defaults.keys():
+            raise ValueError("apple_wallet_colors must contain only supported color keys.")
+        pass_colors = {}
+        for key, (pass_key, default) in color_defaults.items():
+            color = colors.get(key, default)
+            match = (
+                re.fullmatch(
+                    r"rgb\(\s*([0-9]{1,3})\s*,\s*([0-9]{1,3})\s*,\s*([0-9]{1,3})\s*\)",
+                    color,
+                )
+                if isinstance(color, str) else None
+            )
+            if match is None or any(int(channel) > 255 for channel in match.groups()):
+                raise ValueError(
+                    f"apple_wallet_colors.{key} must be rgb(r, g, b) with values from 0 to 255."
+                )
+            pass_colors[pass_key] = color
+
+        back_fields = [
+            {"key": "customer_id", "label": "Customer ID", "value": customer_id}
+        ]
+        if not isinstance(business_phone, str):
+            raise ValueError("business_phone must be a string.")
+        phone = business_phone.strip()
+        if phone:
+            if not re.fullmatch(r"\+?[0-9 ()\-.]+", phone) or not re.search(r"[0-9]", phone):
+                raise ValueError("business_phone must be a phone number.")
+            back_fields.append({"key": "business_phone", "label": "Phone", "value": phone})
+
+        if not isinstance(business_website, str):
+            raise ValueError("business_website must be a string.")
+        website = business_website.strip()
+        if website:
+            try:
+                parsed = urlsplit(website)
+                valid_website = (
+                    parsed.scheme in ("http", "https")
+                    and bool(parsed.hostname)
+                    and parsed.username is None
+                    and parsed.password is None
+                    and (parsed.port is None or parsed.port > 0)
+                    and not any(char.isspace() or ord(char) < 32 for char in website)
+                )
+            except ValueError:
+                valid_website = False
+            if not valid_website:
+                raise ValueError("business_website must be a valid HTTP(S) URL.")
+            back_fields.append({"key": "business_website", "label": "Website", "value": website})
+
+        if len(tracks) == 1:
+            store_card = {
+                "primaryFields": [
+                    {"key": "points", "label": "Points", "value": tracks[0]["points"]}
+                ],
+                "secondaryFields": [
+                    {"key": "status", "label": "Status", "value": tracks[0]["status"]}
+                ],
+                "auxiliaryFields": [
+                    {"key": "member", "label": member_label, "value": customer_name}
+                ],
+                "backFields": back_fields,
+            }
+        else:
+            for index, track in enumerate(tracks):
+                back_fields.append({
+                    "key": f"track_details_{index}",
+                    "label": track["name"],
+                    "value": f'{track["points"]} — {track["status"]}',
+                })
+            store_card = {
+                "primaryFields": [
+                    {"key": "member", "label": member_label, "value": customer_name}
+                ],
+                "secondaryFields": [
+                    {
+                        "key": "track_0",
+                        "label": tracks[0]["name"],
+                        "value": f'{tracks[0]["points"]} — {tracks[0]["status"]}',
+                    }
+                ],
+                "auxiliaryFields": [
+                    {
+                        "key": "track_1",
+                        "label": tracks[1]["name"],
+                        "value": f'{tracks[1]["points"]} — {tracks[1]["status"]}',
+                    }
+                ],
+                "backFields": back_fields,
+            }
+
         pass_dict = {
             "formatVersion": 1,
             "passTypeIdentifier": self.pass_type_id,
@@ -70,41 +194,57 @@ class AppleWalletService:
             "teamIdentifier": self.team_id,
             "organizationName": organization_name,
             "description": program_name,
-            "storeCard": {
-                "primaryFields": [
-                    {"key": "points", "label": "Points", "value": points}
-                ],
-                "secondaryFields": [
-                    {"key": "status", "label": "Status", "value": status_message}
-                ],
-                "auxiliaryFields": [
-                    {"key": "member", "label": "Member", "value": customer_name}
-                ],
-                "backFields": [
-                    {"key": "customer_id", "label": "Customer ID", "value": customer_id}
-                ],
-            },
+            "storeCard": store_card,
             "barcode": {
                 "message": customer_id,
                 "format": "PKBarcodeFormatQR",
                 "messageEncoding": "iso-8859-1",
                 "altText": customer_id[:8],
             },
-            "foregroundColor": "rgb(255, 255, 255)",
-            "backgroundColor": "rgb(22, 40, 130)",
-            "labelColor": "rgb(200, 210, 255)",
+            **pass_colors,
         }
+        if (web_service_url is None) != (authentication_token is None):
+            raise ValueError("Apple Wallet updates require both a URL and an authentication token.")
+        if web_service_url is not None:
+            pass_dict["webServiceURL"] = web_service_url
+            pass_dict["authenticationToken"] = authentication_token
 
-        pass_json: bytes = json.dumps(pass_dict, ensure_ascii=False).encode("utf-8")
+        pass_files = {
+            "pass.json": json.dumps(pass_dict, ensure_ascii=False).encode("utf-8")
+        }
+        image_paths = {"icon": ICON_PATH, **(images or {})}
+        for kind, size in (("icon", (29, 29)), ("logo", (160, 50)), ("strip", (375, 123))):
+            if kind not in image_paths:
+                continue
+            path = image_paths[kind]
+            with Image.open(path) as source:
+                if source.format != "PNG":
+                    raise ValueError(f"Apple Wallet {kind} must be a PNG: {path}")
+                if kind == "icon" and source.width != source.height:
+                    raise ValueError(f"Apple Wallet icon must be square: {path}")
+                image = source.convert("RGBA")
+                for scale, suffix in ((1, ""), (2, "@2x"), (3, "@3x")):
+                    dimensions = (size[0] * scale, size[1] * scale)
+                    if kind == "strip":
+                        resized = ImageOps.fit(image, dimensions, Image.Resampling.LANCZOS)
+                    else:
+                        resized = ImageOps.contain(image, dimensions, Image.Resampling.LANCZOS)
+                    output = io.BytesIO()
+                    resized.save(output, "PNG")
+                    pass_files[f"{kind}{suffix}.png"] = output.getvalue()
 
-        manifest = {"pass.json": hashlib.sha1(pass_json).hexdigest()}
+        manifest = {
+            name: hashlib.sha1(content).hexdigest()
+            for name, content in pass_files.items()
+        }
         manifest_json: bytes = json.dumps(manifest).encode("utf-8")
 
         signature: bytes = self._sign(manifest_json)
 
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-            zf.writestr("pass.json", pass_json)
+            for name, content in pass_files.items():
+                zf.writestr(name, content)
             zf.writestr("manifest.json", manifest_json)
             zf.writestr("signature", signature)
         buf.seek(0)

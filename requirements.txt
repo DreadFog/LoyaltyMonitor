@@ -9,6 +9,7 @@ Pillow==10.3.0
 python-dotenv==1.0.1
 google-auth==2.29.0
 requests==2.32.2
+httpx[http2]==0.28.1
 cryptography==42.0.5
 PyJWT==2.8.0
 psycopg2-binary==2.9.9

@@ -62,6 +62,18 @@ class Customer(db.Model):
         lazy=True,
         cascade="all, delete-orphan",
     )
+    apple_pass_links = db.relationship(
+        "ApplePassLink",
+        backref="customer",
+        lazy=True,
+        cascade="all, delete-orphan",
+    )
+    apple_pass = db.relationship(
+        "ApplePass",
+        backref="customer",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
     transactions = db.relationship(
         "PointTransaction",
         backref="customer",
@@ -98,6 +110,79 @@ class WalletCard(db.Model):
     __table_args__ = (
         db.UniqueConstraint("customer_id", "wallet_type", name="uq_customer_wallet"),
     )
+
+
+class ApplePassLink(db.Model):
+    """Temporary bearer link for a generated Apple Wallet pass."""
+
+    __tablename__ = "apple_pass_links"
+
+    token_hash = db.Column(db.String(64), primary_key=True)
+    customer_id = db.Column(
+        db.String(36), db.ForeignKey("customers.id"), nullable=False
+    )
+    pass_data = db.Column(db.LargeBinary, nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False, index=True)
+
+
+class ApplePass(db.Model):
+    """Persistent identity and update credentials for an Apple Wallet pass."""
+
+    __tablename__ = "apple_passes"
+
+    customer_id = db.Column(
+        db.String(36), db.ForeignKey("customers.id"), primary_key=True
+    )
+    pass_type_id = db.Column(db.String(255), nullable=False)
+    auth_token = db.Column(db.String(128), nullable=False)
+    update_tag = db.Column(db.BigInteger, nullable=False, default=0)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    registrations = db.relationship(
+        "ApplePassRegistration", backref="apple_pass", cascade="all, delete-orphan"
+    )
+    push_jobs = db.relationship(
+        "ApplePushJob", backref="apple_pass", cascade="all, delete-orphan"
+    )
+
+
+class AppleDevice(db.Model):
+    __tablename__ = "apple_wallet_devices"
+
+    library_id = db.Column(db.String(255), primary_key=True)
+    push_token = db.Column(db.String(512), nullable=False)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    registrations = db.relationship(
+        "ApplePassRegistration", backref="device", cascade="all, delete-orphan"
+    )
+
+
+class ApplePassRegistration(db.Model):
+    __tablename__ = "apple_pass_registrations"
+
+    device_id = db.Column(
+        db.String(255), db.ForeignKey("apple_wallet_devices.library_id"), primary_key=True
+    )
+    customer_id = db.Column(
+        db.String(36), db.ForeignKey("apple_passes.customer_id"), primary_key=True
+    )
+
+
+class AppleUpdateClock(db.Model):
+    __tablename__ = "apple_update_clock"
+
+    id = db.Column(db.Integer, primary_key=True)
+    value = db.Column(db.BigInteger, nullable=False, default=0)
+
+
+class ApplePushJob(db.Model):
+    __tablename__ = "apple_push_jobs"
+
+    id = db.Column(db.Integer, primary_key=True)
+    customer_id = db.Column(
+        db.String(36), db.ForeignKey("apple_passes.customer_id"), nullable=False, index=True
+    )
+    attempts = db.Column(db.Integer, nullable=False, default=0)
+    next_attempt_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
 
 
 class PointTransaction(db.Model):

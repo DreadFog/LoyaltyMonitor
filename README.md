@@ -34,6 +34,19 @@ Edit `config/pizzeria.json` (or point `LOYALTY_CONFIG_PATH` to another file):
 ```jsonc
 {
   "program_name": "Pizzeria Loyalty",
+  "business_phone": "+33 1 23 45 67 89",
+  "business_website": "https://example.com/menu",
+  "apple_wallet_member_label": "BON APPÉTIT!",
+  "apple_wallet_colors": {
+    "background_color": "rgb(24, 24, 24)",
+    "foreground_color": "rgb(255, 255, 255)",
+    "label_color": "rgb(255, 125, 0)"
+  },
+  "apple_wallet_images": {
+    "icon": "icon.png",
+    "logo": "icon.png",
+    "strip": "strip_pizza_way.png"
+  },
    "phone_number_default_extension": "+33",
    "phone_number_group_size": 2,
   "actions": [
@@ -53,6 +66,25 @@ Edit `config/pizzeria.json` (or point `LOYALTY_CONFIG_PATH` to another file):
 `{remaining}` in `status_template` is replaced with `points_required − current_points`.
 `phone_number_default_extension` is added when a phone number is entered without an international prefix.
 `phone_number_group_size` controls how customer phone digits are grouped for display and defaults to `2`.
+`business_phone` and `business_website` are optional contact details on the back of
+Apple passes. Use a phone number, preferably with its international prefix, and
+the full HTTP(S) menu URL. Leave either empty to omit it. Wallet detects them as
+links; contact changes follow the same update and QR snapshot behavior as colors.
+`apple_wallet_member_label` sets the label for the customer's name on Apple
+passes and defaults to `Member`. Changes follow the same update and QR snapshot
+behavior as colors.
+`apple_wallet_colors` optionally sets the Apple pass background, text, and label colors
+as `rgb(r, g, b)` values from 0 to 255. Omitted colors keep their original defaults.
+These settings do not affect Google Wallet. Color changes appear on newly generated
+passes and on existing update-enabled passes when they next receive an update;
+changing the configuration alone does not trigger an update. Existing QR links
+remain snapshots and must be regenerated to include new colors.
+`apple_wallet_images` optionally specifies PNG paths for the required icon and
+the pass-face logo and strip. Relative paths are resolved from the directory
+containing the loyalty JSON file. The icon must be square; if not configured,
+the app uses `app/wallet_data/icon.png` as before. The strip is center-cropped
+to fit the Wallet layout and appears behind the primary field. Asset changes
+follow the same update and QR snapshot behavior as color changes.
 
 ---
 
@@ -80,7 +112,10 @@ Edit `config/pizzeria.json` (or point `LOYALTY_CONFIG_PATH` to another file):
    openssl pkcs12 -in cert.p12 -nocerts -nodes  -out wallet_data/apple-key.pem
    ```
 4. Download the [WWDR G4 certificate](https://www.apple.com/certificateauthority/) and convert to PEM.
-5. Set in `.env`:
+5. Configure a square icon and optional logo and strip PNGs with `apple_wallet_images`
+   as described above. The app generates Apple Wallet image sizes from them.
+   Without a configured icon, the app uses `app/wallet_data/icon.png`.
+6. Set in `.env`:
    ```
    APPLE_PASS_TYPE_ID=pass.com.yourcompany.loyalty
    APPLE_TEAM_ID=ABCDE12345
@@ -88,6 +123,13 @@ Edit `config/pizzeria.json` (or point `LOYALTY_CONFIG_PATH` to another file):
    APPLE_KEY_PEM=/app/wallet_data/apple-key.pem
    APPLE_WWDR_PEM=/app/wallet_data/apple-wwdr.pem
    ```
+7. Set `APP_BASE_URL` to the app's public HTTPS URL, reachable by customers and Apple Wallet. The Apple Wallet button displays a QR code for a French landing page with instructions and a pass download button. Its randomly generated link is valid for 24 hours; anyone with the link can download that customer's pass until it expires.
+8. Run all Compose services, including `apple-wallet-worker`, using `docker compose up -d --build`. The worker sends Apple Wallet update notifications through production APNs using the pass certificate and retries delivery failures. Its logs are available with `docker compose logs apple-wallet-worker`.
+
+Passes issued before update support was added must be generated and added again.
+Existing QR links contain a snapshot, so generate a new link after upgrading.
+Changes to points, redemptions, and the customer name trigger updates. Delivery
+is asynchronous and depends on APNs and the device being online.
 
 ### Samsung Wallet
 1. Apply for the [Samsung Wallet Partner Programme](https://developer.samsung.com/wallet).

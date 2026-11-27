@@ -5,3 +5,10 @@ __pycache__/
 .env
 backups/
 instance/
+app/wallet_data/*.json
+app/wallet_data/*.pem
+app/wallet_data/*.key
+app/wallet_data/*.p12
+app/wallet_data/*.pfx
+app/wallet_data/*.cer
+app/wallet_data/*.csr
