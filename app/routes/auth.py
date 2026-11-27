@@ -1,9 +1,26 @@
-from flask import Blueprint, render_template, redirect, url_for, request, flash
+from pathlib import Path
+
+from flask import (
+    Blueprint,
+    current_app,
+    flash,
+    redirect,
+    render_template,
+    request,
+    send_from_directory,
+    url_for,
+)
 from flask_login import login_user, logout_user, login_required, current_user
 
 from app.models import Admin
 
 auth_bp = Blueprint("auth", __name__)
+
+
+@auth_bp.get("/pwa-icon.png")
+def pwa_icon():
+    config_directory = Path(current_app.config["LOYALTY_CONFIG_PATH"]).resolve().parent
+    return send_from_directory(config_directory, "icon.png", mimetype="image/png")
 
 
 @auth_bp.route("/")

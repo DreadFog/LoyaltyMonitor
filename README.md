@@ -24,6 +24,8 @@ docker compose up --build
 ```
 
 Open **http://localhost:5000** and log in with the credentials from `.env`.
+The Home Screen web-app icon is the 400×400 PNG named `icon.png` beside the
+loyalty configuration file; it is publicly accessible so devices can display it.
 
 ---
 
