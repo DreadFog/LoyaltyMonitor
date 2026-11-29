@@ -6,7 +6,7 @@ A Dockerized web application for managing digital loyalty cards for small shops 
 
 - **Owner dashboard** — register customers, scan their QR code, add/subtract points per action, and cash out rewards.
 - **Configurable loyalty rules** — all actions and rewards are defined in a single JSON file; no code changes needed.
-- **Three digital wallets** — Google Wallet, Apple Wallet (.pkpass), and Samsung Wallet. Each card shows the live points balance and a human-readable status (e.g. *"3 pizza(s) left!"*).
+- **Three digital wallets** — Google Wallet, Apple Wallet (.pkpass), and Samsung Wallet. Cards show loyalty progress and a human-readable status.
 - **Mobile / Desktop UI mode** — the admin can toggle between compact desktop and touch-friendly mobile layouts with one click.
 - **Secure by default** — CSRF protection, bcrypt password hashing, session authentication via Flask-Login.
 
@@ -59,7 +59,12 @@ Edit `config/pizzeria.json` (or point `LOYALTY_CONFIG_PATH` to another file):
       "id": "free_pizza",
       "name": "Free Pizza",
       "points_required": 10,
-      "status_template": "{remaining} pizza(s) left!"
+      "status_template": "{remaining} pizza(s) left!",
+      "apple_wallet_messages": {
+        "singular": "petite pizza",
+        "plural": "petites pizzas",
+        "complete": "Prochaine petite pizza offerte !"
+      }
     }
   ]
 }
@@ -72,9 +77,22 @@ Edit `config/pizzeria.json` (or point `LOYALTY_CONFIG_PATH` to another file):
 Apple passes. Use a phone number, preferably with its international prefix, and
 the full HTTP(S) menu URL. Leave either empty to omit it. Wallet detects them as
 links; contact changes follow the same update and QR snapshot behavior as colors.
-`apple_wallet_member_label` sets the label for the customer's name on Apple
-passes and defaults to `Member`. Changes follow the same update and QR snapshot
-behavior as colors.
+Apple passes use `organization_name` as the text next to the logo by default.
+Set `apple_wallet_show_logo_text` to `false` or disable the option in the
+Apple editor to omit that text when the logo already contains the brand name.
+The organization name remains part of the pass metadata. Wallet controls the
+display; changes follow the same update and QR snapshot behavior as colors.
+Apple passes show the objective with the fewest points remaining first and the
+next closest underneath. Track balances and the customer's name remain on the
+back. `apple_wallet_member_label` labels the main objective and the name on the
+back; it defaults to `Member`.
+Set a reward's `apple_wallet_messages` to its singular and plural unit names and
+the complete-reward message to use French "Encore" when more than half remain
+and "Plus que" otherwise. Without it, the existing status message is used.
+For ties, a track's integer `apple_wallet_priority` (default `0`) gives higher
+values precedence; remaining ties follow configuration order. Tracks without a
+reward sort after tracks with one. These Apple-only changes follow the same
+update and QR snapshot behavior as colors.
 `apple_wallet_colors` optionally sets the Apple pass background, text, and label colors
 as `rgb(r, g, b)` values from 0 to 255. Omitted colors keep their original defaults.
 These settings do not affect Google Wallet. Color changes appear on newly generated
@@ -87,6 +105,48 @@ containing the loyalty JSON file. The icon must be square; if not configured,
 the app uses `app/wallet_data/icon.png` as before. The strip is center-cropped
 to fit the Wallet layout and appears behind the primary field. Asset changes
 follow the same update and QR snapshot behavior as color changes.
+The Apple editor can remove the logo or strip without deleting the original
+files. Removing the required icon instead uses the app's built-in icon. Removed
+images can be restored from the configuration or replaced with a new upload.
+
+Administrators can use **Settings → Carte Apple Wallet** to edit Apple-only
+branding, contacts, colors, PNG images, category labels, objective messages, and tie priorities,
+as well as the label and value of each existing front and back field. Content
+can be the default, free text, a customer field (including name variants, email,
+phone, ID, creation date and points), or a loyalty objective or track balance.
+The color palette also offers a picker and an exact hexadecimal input. Back
+fields can be added, removed and reordered using a drag handle or the keyboard
+arrow keys; existing back fields and their
+settings are retained when first opening the new editor. Once the list is
+saved, only its selected fields are included, so adding shop contact details
+does not add a back field unless it is in the list.
+Missing customer values are blank; the preview uses fictional customer data.
+Selected personal information appears on the pass, including on its front if
+configured there. Editing a customer's contact details triggers the normal
+Apple pass update. The editor does not change shared loyalty
+rules, customer records, Google Wallet, or the PWA icon. Uploads are limited
+to 1 MiB per PNG and 10 million pixels; icons must be square. Saving takes
+effect for new passes and existing update-enabled passes on their next update;
+previously generated QR downloads remain snapshots.
+
+The editor saves Apple-specific overrides and uploaded images to
+`config/apple_wallet/appearance.json` on the host as soon as the administrator
+clicks Save. Images are stored as base64 in this JSON. The main loyalty JSON
+remains read-only in the container and is not changed. External edits to the
+Apple JSON are read on the next request; they do not themselves notify Wallet.
+Back up this directory with the loyalty configuration and wallet assets.
+
+Compose mounts `config/apple_wallet` read-write separately from the read-only
+`config` mount. Keep the directory owned by the host user who needs to edit the
+JSON; when the web process runs as root, saved files inherit that ownership.
+For other setups, use a persistent writable directory shared by all web
+workers, optionally set with `APPLE_WALLET_CUSTOMIZATION_DIR`. An existing
+default `/app/wallet_data/apple_customization/appearance.json` is copied once
+to the new default location without overwriting existing settings or deleting
+the original. If `APPLE_WALLET_CUSTOMIZATION_DIR` is explicitly set, its
+location is respected and no automatic migration occurs. Concurrent editor
+submissions are rejected if the configuration changed since the page opened.
+Avoid editing the file externally while saving from the editor.
 
 ---
 

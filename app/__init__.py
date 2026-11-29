@@ -1,6 +1,7 @@
 import os
+from pathlib import Path
 
-from flask import Flask
+from flask import Flask, abort, request
 from sqlalchemy import inspect, text
 
 from app.extensions import db, login_manager, csrf
@@ -65,6 +66,14 @@ def create_app() -> Flask:
     app.config["APPLE_CERT_PEM"] = os.environ.get("APPLE_CERT_PEM", "")
     app.config["APPLE_KEY_PEM"] = os.environ.get("APPLE_KEY_PEM", "")
     app.config["APPLE_WWDR_PEM"] = os.environ.get("APPLE_WWDR_PEM", "")
+    project_dir = Path(__file__).resolve().parent.parent
+    customization_dir = os.environ.get("APPLE_WALLET_CUSTOMIZATION_DIR")
+    app.config["APPLE_WALLET_CUSTOMIZATION_DIR"] = (
+        customization_dir or str(project_dir / "config" / "apple_wallet")
+    )
+    app.config["APPLE_WALLET_LEGACY_CUSTOMIZATION_DIR"] = (
+        None if customization_dir else str(project_dir / "wallet_data" / "apple_customization")
+    )
 
     # ── Samsung Wallet ─────────────────────────────────────────────────────────
     app.config["SAMSUNG_SERVICE_ID"] = os.environ.get("SAMSUNG_SERVICE_ID", "")
@@ -74,6 +83,15 @@ def create_app() -> Flask:
     # ── Extensions ─────────────────────────────────────────────────────────────
     db.init_app(app)
     login_manager.init_app(app)
+
+    @app.before_request
+    def limit_apple_appearance_upload():
+        if request.endpoint == "admin.apple_appearance" and request.method == "POST":
+            if request.content_length is None:
+                abort(411)
+            if request.content_length > 4 * 1024 * 1024:
+                abort(413)
+
     csrf.init_app(app)
 
     login_manager.login_view = "auth.login"

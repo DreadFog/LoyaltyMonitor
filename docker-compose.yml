@@ -14,6 +14,7 @@ services:
         condition: service_healthy
     volumes:
       - ./config:/app/config:ro
+      - ./config/apple_wallet:/app/config/apple_wallet
       - ./app/wallet_data:/app/wallet_data
     restart: unless-stopped
 

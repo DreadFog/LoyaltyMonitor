@@ -128,8 +128,9 @@ This directory holds sensitive wallet provider credentials. Files here are **NOT
    button. The bearer link is valid for 24 hours; anyone with the link can
    download the pass until it expires. Expired pass
    records are removed when a new Apple Wallet link is created.
-   The pass shows the first two loyalty tracks in separate fields on the front
-   and all tracks on the back.
+   The front shows the two objectives with the fewest points remaining, with
+   the closest first; the name and all track balances remain on the back.
+   See the main README for Apple-specific wording and tie-break settings.
 
 8. **Run the Update Worker**
    - Start all services with `docker compose up -d --build`. The

@@ -98,18 +98,21 @@ def google_wallet(customer_id: str):
 
 
 def _create_apple_pass(customer):
-    config = _get_config()
+    from app.wallet.apple_customization import effective_apple_config, load_customization
+
+    config, uploaded_images = effective_apple_config(_get_config(), load_customization())
     colors = config.get("apple_wallet_colors", {})
     if not isinstance(colors, dict):
         raise ValueError("apple_wallet_colors must be an object.")
     image_config = config.get("apple_wallet_images", {})
     if not isinstance(image_config, dict) or image_config.keys() - {"icon", "logo", "strip"}:
         raise ValueError("apple_wallet_images must contain only icon, logo, or strip paths.")
-    images = {}
+    images: dict[str, Path | io.BytesIO] = {}
     for name, path in image_config.items():
         if not isinstance(path, str) or not path.strip():
             raise ValueError(f"apple_wallet_images.{name} must be a non-empty path.")
         images[name] = Path(current_app.config["LOYALTY_CONFIG_PATH"]).parent / path
+    images.update(uploaded_images)
 
     from app.wallet import get_apple_wallet_service
 
@@ -120,14 +123,66 @@ def _create_apple_pass(customer):
     from app.wallet.apple_updates import pass_update_parameters
 
     web_service_url, authentication_token = pass_update_parameters(customer)
-    tracks: list[AppleWalletTrack] = [
-        {
+    tracks: list[AppleWalletTrack] = []
+    for track_id, status in get_all_track_status(config, customer).items():
+        reward = status["reward"]
+        remaining = max(0, status["points_required"] - status["points"]) if reward else None
+        priority = status["track"].get("apple_wallet_priority", 0)
+        if not isinstance(priority, int) or isinstance(priority, bool):
+            raise ValueError(f"Apple Wallet priority for track {track_id} must be an integer.")
+        message = status["message"]
+        if reward is not None and remaining is not None and "apple_wallet_messages" in reward:
+            messages = reward["apple_wallet_messages"]
+            if (
+                not isinstance(messages, dict)
+                or set(messages) != {"singular", "plural", "complete"}
+                or any(not isinstance(value, str) or not value.strip() for value in messages.values())
+            ):
+                raise ValueError(
+                    f"apple_wallet_messages for track {track_id} must contain non-empty "
+                    "singular, plural, and complete strings."
+                )
+            if remaining == 0:
+                message = messages["complete"]
+            else:
+                unit = messages["singular"] if remaining == 1 else messages["plural"]
+                prefix = "Encore" if remaining * 2 > status["points_required"] else "Plus que"
+                message = f"{prefix} {remaining} {unit} !"
+        tracks.append({
+            "id": track_id,
             "name": status["track"].get("name", track_id),
             "points": status["points"],
             "status": status["message"],
-        }
-        for track_id, status in get_all_track_status(config, customer).items()
-    ]
+            "objective": message,
+            "remaining": remaining,
+            "priority": priority,
+        })
+
+    first = (customer.first_name or "").strip()
+    last = (customer.last_name or "").strip()
+    def joined(*parts):
+        return " ".join(part for part in parts if part)
+
+    field_values = {
+        "customer_first_name": first,
+        "customer_last_name": last,
+        "customer_first_last": joined(first, last),
+        "customer_last_first": joined(last, first),
+        "customer_first_last_initial": joined(first, f"{last[0]}." if last else ""),
+        "customer_last_first_initial": joined(last, f"{first[0]}." if first else ""),
+        "customer_initials": joined(f"{first[0]}." if first else "", f"{last[0]}." if last else ""),
+        "customer_email": customer.email or "",
+        "customer_phone": customer.phone_number or "",
+        "customer_created_at": customer.created_at.strftime("%d/%m/%Y") if customer.created_at else "",
+        "customer_points": str(customer.points) if customer.points is not None else "",
+    }
+    for track in tracks:
+        track_id = track["id"]
+        field_values[f"track_points:{track_id}"] = str(track["points"])
+        field_values[f"track_objective:{track_id}"] = track["objective"]
+        field_values[f"track_remaining:{track_id}"] = (
+            str(track["remaining"]) if track["remaining"] is not None else ""
+        )
 
     return aw.create_pass(
         customer_id=customer.id,
@@ -142,6 +197,10 @@ def _create_apple_pass(customer):
         business_phone=config.get("business_phone", ""),
         business_website=config.get("business_website", ""),
         member_label=config.get("apple_wallet_member_label", "Member"),
+        show_logo_text=config.get("apple_wallet_show_logo_text", True),
+        fields=config["apple_wallet_fields"],
+        field_values=field_values,
+        back_order=config["apple_wallet_back_order"],
     )
 
 
@@ -252,7 +311,9 @@ def apple_pass_landing(token: str):
     if link is None:
         response = make_response(render_template("apple_pass_landing.html", expired=True), 404)
     else:
-        config = _get_config()
+        from app.wallet.apple_customization import effective_apple_config, load_customization
+
+        config, _ = effective_apple_config(_get_config(), load_customization())
         response = make_response(render_template(
             "apple_pass_landing.html",
             expired=False,

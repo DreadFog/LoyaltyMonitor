@@ -65,6 +65,10 @@ db.sqlite3-journal
 instance/
 .webassets-cache
 backups/
+/wallet_data/apple_customization/
+/app/wallet_data/apple_customization/
+/config/apple_wallet/*
+!/config/apple_wallet/.gitkeep
 
 # Scrapy stuff:
 .scrapy

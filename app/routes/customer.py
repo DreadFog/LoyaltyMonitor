@@ -411,12 +411,14 @@ def edit_customer(customer_id: str):
                 "edit_customer.html", customer=customer, config=config
             )
 
-        name_changed = (customer.first_name, customer.last_name) != (first_name, last_name)
+        details_changed = (
+            customer.first_name, customer.last_name, customer.email, customer.phone_number
+        ) != (first_name, last_name, email, phone_number)
         customer.email = email
         customer.first_name = first_name
         customer.last_name = last_name
         customer.phone_number = phone_number
-        if name_changed:
+        if details_changed:
             mark_customer_pass_updated(customer.id)
         db.session.commit()
 

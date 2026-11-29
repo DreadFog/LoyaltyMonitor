@@ -1,12 +1,94 @@
-from flask import Blueprint, render_template, redirect, url_for, request, flash, jsonify, current_app
+from pathlib import Path
+
+from flask import (
+    Blueprint, abort, render_template, redirect, url_for, request, flash, jsonify,
+    current_app, send_file,
+)
 from flask_login import login_required, current_user
 
 from app.extensions import db
 from app.loyalty import load_config
 from app.models import Admin
 from app.permissions import admin_required
+from app.wallet.apple_customization import (
+    IMAGE_KINDS, color_values, effective_apple_config, load_customization,
+    revision, save_customization,
+)
+from app.wallet.apple_fields import NAME_SOURCES, field_slots, field_sources
+from app.wallet.apple_wallet import validate_show_logo_text
 
 admin_bp = Blueprint("admin", __name__)
+
+
+@admin_bp.route("/apple-appearance", methods=["GET", "POST"])
+@login_required
+@admin_required
+def apple_appearance():
+    if request.method == "POST":
+        try:
+            config = load_config(current_app.config["LOYALTY_CONFIG_PATH"])
+            save_customization(config, request.form, request.files)
+        except ValueError as exc:
+            flash(str(exc), "danger")
+        except OSError:
+            current_app.logger.exception("Could not save Apple Wallet appearance")
+            flash("Impossible d’enregistrer la personnalisation Apple.", "danger")
+        else:
+            flash("Personnalisation Apple enregistrée.", "success")
+        return redirect(url_for("admin.apple_appearance"))
+
+    config = load_config(current_app.config["LOYALTY_CONFIG_PATH"])
+    customization = load_customization()
+    effective, _ = effective_apple_config(config, customization)
+    colors = color_values(effective)
+    return render_template(
+        "admin_apple_appearance.html",
+        config=effective,
+        colors=colors,
+        show_logo_text=validate_show_logo_text(effective.get("apple_wallet_show_logo_text", True)),
+        revision=revision(config, customization),
+        customized_images=customization.get("images", {}),
+        removed_images=[
+            kind for kind, value in customization.get("images", {}).items() if value is None
+        ],
+        field_slots=field_slots(effective),
+        field_sources=field_sources(effective),
+        field_slot_titles=dict(field_slots(effective)),
+        name_sources=NAME_SOURCES,
+        name_source_ids={source for source, _ in NAME_SOURCES},
+    )
+
+
+@admin_bp.get("/apple-appearance/image/<kind>")
+@login_required
+@admin_required
+def apple_appearance_image(kind: str):
+    if kind not in IMAGE_KINDS:
+        abort(404)
+    config = load_config(current_app.config["LOYALTY_CONFIG_PATH"])
+    effective, uploads = effective_apple_config(config, load_customization())
+    source = request.args.get("source")
+    if source == "builtin":
+        if kind != "icon":
+            abort(404)
+        from app.wallet.apple_wallet import ICON_PATH
+        image = ICON_PATH
+    elif kind in uploads and source != "config":
+        image = uploads[kind]
+    else:
+        image_config = config if source == "config" else effective
+        configured_path = image_config.get("apple_wallet_images", {}).get(kind)
+        if configured_path:
+            image = Path(current_app.config["LOYALTY_CONFIG_PATH"]).resolve().parent / configured_path
+        elif kind == "icon":
+            from app.wallet.apple_wallet import ICON_PATH
+            image = ICON_PATH
+        else:
+            abort(404)
+    response = send_file(image, mimetype="image/png", conditional=False)
+    response.cache_control.no_store = True
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @admin_bp.route("/settings")

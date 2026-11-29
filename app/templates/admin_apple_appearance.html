@@ -1,0 +1,296 @@
+{% extends "base.html" %}
+{% macro field_controls(prefix, setting) %}
+  {% for part, title in [('label', 'Libellé'), ('value', 'Valeur')] %}
+  {% set selection = setting[part] %}
+  <div class="mt-3" data-field-controls>
+    <label class="form-label" for="{{ prefix }}_{{ part }}_choice">{{ title }}</label>
+    <select class="form-select" id="{{ prefix }}_{{ part }}_choice" data-source-choice>
+      {% for source, name in field_sources %}
+      {% if source == 'customer_first_name' %}
+      <option value="customer_name" {% if selection.source in name_source_ids %}selected{% endif %}>Nom du client</option>
+      {% elif source not in name_source_ids %}
+      <option value="{{ source }}" {% if selection.source == source %}selected{% endif %}>{{ name }}</option>
+      {% endif %}
+      {% endfor %}
+    </select>
+    <input type="hidden" name="{{ prefix }}_{{ part }}_source" value="{{ selection.source }}" data-source-value>
+    <div data-name-panel {% if selection.source not in name_source_ids %}hidden{% endif %}>
+      <label class="form-label mt-2" for="{{ prefix }}_{{ part }}_name">Format du nom</label>
+      <select class="form-select" id="{{ prefix }}_{{ part }}_name" data-name-mode>
+        {% for source, name in name_sources %}
+        <option value="{{ source }}" {% if selection.source == source or (selection.source not in name_source_ids and source == 'customer_first_last') %}selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div data-text-panel {% if selection.source != 'text' %}hidden{% endif %}>
+      <label class="form-label mt-2" for="{{ prefix }}_{{ part }}_text">Texte libre</label>
+      <input class="form-control" id="{{ prefix }}_{{ part }}_text" name="{{ prefix }}_{{ part }}_text"
+             value="{{ selection.text }}" maxlength="500" data-text-value>
+    </div>
+  </div>
+  {% endfor %}
+{% endmacro %}
+{% macro back_item(slot, setting, title) %}
+  <li class="border rounded p-3 mb-2" data-back-slot="{{ slot }}">
+    <input type="hidden" name="back_order" value="{{ slot }}">
+    <details>
+      <summary>{{ title }}</summary>
+      {{ field_controls('back_' ~ slot, setting) }}
+    </details>
+    <div class="d-flex gap-2 mt-2">
+      <button type="button" class="btn btn-sm btn-outline-secondary back-drag-handle" data-back-drag
+              aria-label="Déplacer {{ title }}" aria-describedby="back-drag-instructions" title="Déplacer">
+        <span aria-hidden="true">⋮⋮</span>
+      </button>
+      <button type="button" class="btn btn-sm btn-outline-danger" data-back-action="remove">Supprimer</button>
+    </div>
+  </li>
+{% endmacro %}
+{% block title %}Personnaliser Apple Wallet — LoyaltyMonitor{% endblock %}
+{% block extra_head %}
+<style>
+  .apple-preview { max-width: 375px; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 20px #0003; }
+  .apple-preview-header { display: flex; align-items: center; gap: .6rem; padding: 14px; font-weight: 700; }
+  .apple-preview-logo { max-width: 75px; max-height: 36px; object-fit: contain; }
+  .apple-preview-strip { min-height: 125px; background-size: cover; background-position: center; padding: 22px 14px; }
+  .apple-preview-label { font-size: .75rem; font-weight: 700; }
+  .apple-preview-value { font-size: 1.3rem; font-weight: 600; overflow-wrap: anywhere; }
+  .apple-preview-bottom { padding: 18px 14px; min-height: 120px; }
+  .apple-preview-back { padding: 12px 14px; border-top: 1px solid #ffffff44; overflow-wrap: anywhere; }
+  .color-swatch { width: 2rem; height: 2rem; border: 1px solid #777; border-radius: .3rem; }
+  .color-swatch[aria-pressed="true"] { outline: 3px solid #0d6efd; outline-offset: 2px; }
+  .back-drag-handle { cursor: grab; touch-action: none; user-select: none; }
+  .back-dragging { opacity: .5; }
+  .back-drop-before { box-shadow: 0 -3px #0d6efd; }
+  .back-drop-after { box-shadow: 0 3px #0d6efd; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="container-fluid">
+  <h4 class="mb-3"><i class="fab fa-apple me-2"></i>Personnalisation Apple Wallet</h4>
+  <p class="text-muted">Ces réglages concernent uniquement Apple. Les règles de fidélité et Google Wallet restent inchangés.</p>
+  <noscript><p class="alert alert-warning">JavaScript est nécessaire pour modifier et enregistrer la personnalisation.</p></noscript>
+  <form method="post" enctype="multipart/form-data" id="apple-appearance-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="revision" value="{{ revision }}">
+    <div class="row g-4">
+      <div class="col-lg-7">
+        <div class="card shadow-sm border-0 mb-3">
+          <div class="card-header">Couleurs</div>
+          <div class="card-body">
+            {% set palette = [
+              ('#000000', 'Noir'), ('#383838', 'Gris foncé'), ('#bfbfbf', 'Gris clair'),
+              ('#ffffff', 'Blanc'), ('#d32f2f', 'Rouge'), ('#ff7d00', 'Orange'),
+              ('#fbc02d', 'Jaune'), ('#388e3c', 'Vert'), ('#1976d2', 'Bleu'),
+              ('#7b1fa2', 'Violet')
+            ] %}
+            {% set palette_values = palette|map(attribute=0)|list %}
+            {% for key, label in [
+              ('background_color', 'Fond'),
+              ('foreground_color', 'Texte'),
+              ('label_color', 'Libellés')
+            ] %}
+            <div class="mb-3" data-color-control>
+              <span class="form-label d-block">{{ label }}</span>
+              <div class="d-flex flex-wrap gap-2 align-items-center" role="group" aria-label="Couleurs : {{ label }}">
+                {% for value, name in palette %}
+                <button type="button" class="color-swatch" style="background-color: {{ value }}"
+                        data-color-preset="{{ value }}" aria-label="{{ name }} {{ value }}" title="{{ name }}"
+                        aria-pressed="{{ 'true' if colors[key]|lower == value else 'false' }}"></button>
+                {% endfor %}
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-color-advanced
+                        aria-expanded="{{ 'true' if colors[key]|lower not in palette_values else 'false' }}">Valeur avancée</button>
+              </div>
+              <div data-color-panel {% if colors[key]|lower in palette_values %}hidden{% endif %}>
+              <div class="d-flex gap-2 align-items-end mt-2">
+                <div>
+                  <label class="form-label" for="{{ key }}_picker">Sélecteur</label>
+                  <input class="form-control form-control-color" type="color" id="{{ key }}_picker"
+                         value="{{ colors[key] }}" data-color-picker>
+                </div>
+                </div>
+                <div>
+                  <label class="form-label" for="{{ key }}">Valeur hexadécimale</label>
+                  <input class="form-control" type="text" id="{{ key }}" name="{{ key }}" value="{{ colors[key] }}"
+                         pattern="#[0-9a-fA-F]{6}" maxlength="7" required data-color-hex>
+                </div>
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        <div class="card shadow-sm border-0 mb-3">
+          <div class="card-header">Identité et coordonnées</div>
+          <div class="card-body">
+            {% for key, label, default in [
+              ('organization_name', 'Nom de la marque', 'LoyaltyMonitor'),
+              ('program_name', 'Nom du programme', 'Loyalty Program'),
+              ('program_description', 'Description du programme', ''),
+              ('apple_wallet_member_label', 'Libellé par défaut du champ principal et du membre', 'Member'),
+              ('business_phone', 'Téléphone', ''),
+              ('business_website', 'Site web', '')
+            ] %}
+            <div class="mb-3">
+              <label class="form-label" for="{{ key }}">{{ label }}</label>
+              <input class="form-control" id="{{ key }}" name="{{ key }}"
+                     value="{{ config.get(key, default) }}" maxlength="500"
+                     {% if key in ['organization_name', 'program_name', 'apple_wallet_member_label'] %}required{% endif %}>
+            </div>
+            {% endfor %}
+            <label class="form-check">
+              <input class="form-check-input" type="checkbox" id="show_logo_text"
+                     name="show_logo_text" value="1" {% if show_logo_text %}checked{% endif %}>
+              <span class="form-check-label">Afficher le nom de la marque à côté du logo</span>
+            </label>
+          </div>
+        </div>
+        <div class="card shadow-sm border-0 mb-3">
+          <div class="card-header">Contenu des champs de la carte</div>
+          <div class="card-body">
+            <p class="text-muted small">Choisissez séparément le libellé et la valeur de chaque champ. Les données client absentes restent vides. Les informations sélectionnées au recto seront visibles sur la carte.</p>
+            {% for slot, title in field_slots[:2] %}
+            {% set idx = loop.index0 %}
+            <details class="border rounded p-3 mb-2" data-front-slot="{{ slot }}">
+              <summary>{{ title }}</summary>
+              {{ field_controls('field_' ~ idx, config.apple_wallet_fields[slot]) }}
+            </details>
+            {% endfor %}
+            <h6 class="mt-4">Verso</h6>
+            <p class="text-muted small" id="back-drag-instructions">Faites glisser la poignée pour réordonner les éléments. Au clavier, utilisez les flèches haut et bas sur la poignée.</p>
+            <span class="visually-hidden" id="back-order-announcement" aria-live="polite"></span>
+            <ol id="back-fields" class="ps-4">
+              {% for slot in config.apple_wallet_back_order %}
+              {{ back_item(slot, config.apple_wallet_fields[slot], field_slot_titles.get(slot, 'Champ personnalisé')) }}
+              {% endfor %}
+            </ol>
+            <button type="button" class="btn btn-outline-primary btn-sm" id="add-back-field">Ajouter un élément</button>
+            <template id="back-field-template">{{ back_item('__ID__', {
+              'label': {'source': 'text', 'text': ''}, 'value': {'source': 'text', 'text': ''}
+            }, 'Champ personnalisé') }}</template>
+          </div>
+        </div>
+        <div class="card shadow-sm border-0 mb-3">
+          <div class="card-header">Images Apple</div>
+          <div class="card-body">
+            <p class="text-muted small">PNG, 1 Mo maximum par image. L’icône doit être carrée. La bande est recadrée au centre ; la transparence est conservée.</p>
+            <p class="text-muted small">Apple exige une icône : sa suppression rétablit l’icône intégrée. Les fichiers d’origine ne sont pas supprimés.</p>
+            {% for kind, label in [('icon', 'Icône'), ('logo', 'Logo'), ('strip', 'Bande')] %}
+            <div class="mb-3">
+              <label class="form-label" for="image_{{ kind }}">{{ label }}</label>
+              <input class="form-control" type="file" id="image_{{ kind }}" name="{{ kind }}" accept="image/png">
+              <input type="hidden" name="remove_{{ kind }}" id="remove_{{ kind }}"
+                     value="{{ '1' if kind in customized_images and customized_images[kind] is none else '' }}">
+              <button type="button" class="btn btn-sm btn-outline-danger mt-2" id="remove_button_{{ kind }}"
+                      data-remove-image="{{ kind }}">
+                {{ 'Rétablir l’image' if kind in removed_images else 'Supprimer l’image' }}
+              </button>
+              {% if kind in customized_images and customized_images[kind] is not none %}
+              <label class="form-check mt-2">
+                <input class="form-check-input" type="checkbox" id="reset_{{ kind }}" name="reset_{{ kind }}" value="1">
+                <span class="form-check-label">Revenir à l’image de la configuration</span>
+              </label>
+              {% endif %}
+            </div>
+            {% endfor %}
+            <p class="text-muted small mb-0">L’icône de la PWA n’est pas modifiée.</p>
+          </div>
+        </div>
+        {% if config.get('tracks') %}
+        <div class="card shadow-sm border-0 mb-3">
+          <div class="card-header">Catégories et priorités</div>
+          <div class="card-body">
+            <p class="text-muted small">À nombre restant égal, la priorité la plus élevée apparaît en premier.</p>
+            {% for track in config.tracks %}
+            <div class="mb-2">
+              <label class="form-label" for="track_{{ loop.index0 }}_name">Nom Apple : {{ track.get('name', track.id) }}</label>
+              <input class="form-control mb-2" id="track_{{ loop.index0 }}_name"
+                     name="track_{{ loop.index0 }}_name" value="{{ track.get('name', track.id) }}" maxlength="100" required>
+              <label class="form-label" for="track_{{ loop.index0 }}_priority">Priorité</label>
+              <input class="form-control" type="number" min="-1000" max="1000"
+                     id="track_{{ loop.index0 }}_priority" name="track_{{ loop.index0 }}_priority"
+                     value="{{ track.get('apple_wallet_priority', 0) }}" required>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
+        {% if config.get('rewards') %}
+        <div class="card shadow-sm border-0 mb-3">
+          <div class="card-header">Messages des objectifs</div>
+          <div class="card-body">
+            <p class="text-muted small">« Encore » et « Plus que » sont choisis automatiquement selon la progression.</p>
+            {% for reward in config.rewards %}
+            {% set idx = loop.index0 %}
+            {% set messages = reward.get('apple_wallet_messages', {}) %}
+            <fieldset class="border rounded p-3 mb-3">
+              <legend class="float-none w-auto fs-6 px-1">{{ reward.get('name', 'Récompense') }}</legend>
+              <label class="form-check mb-3">
+                <input class="form-check-input" type="checkbox" id="reward_{{ idx }}_enabled"
+                       name="reward_{{ idx }}_enabled" value="1" {% if messages %}checked{% endif %}>
+                <span class="form-check-label">Utiliser un message personnalisé Apple</span>
+              </label>
+              {% for field, label in [('singular', 'Une unité'), ('plural', 'Plusieurs unités'), ('complete', 'Récompense disponible')] %}
+              <div class="mb-2">
+                <label class="form-label" for="reward_{{ idx }}_{{ field }}">{{ label }}</label>
+                <input class="form-control" id="reward_{{ idx }}_{{ field }}" name="reward_{{ idx }}_{{ field }}"
+                       maxlength="200" value="{{ messages.get(field, '') }}">
+              </div>
+              {% endfor %}
+            </fieldset>
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
+        <button class="btn btn-primary mb-3" type="submit" id="save-apple-appearance" disabled>Enregistrer la personnalisation</button>
+        <a class="btn btn-outline-secondary mb-3" href="{{ url_for('admin.settings') }}">Retour</a>
+        <p class="small text-muted">Les cartes déjà installées recevront ces changements lors de leur prochaine mise à jour. Les liens QR existants restent des instantanés.</p>
+      </div>
+      <div class="col-lg-5">
+        <div class="sticky-lg-top" style="top: 1rem">
+          <h5>Aperçu indicatif</h5>
+          <p class="text-muted small">Wallet décide de la mise en page finale. L’aperçu utilise un client fictif et ne modifie aucune carte client.</p>
+          <p class="small text-muted mb-1">Programme : <span id="preview-program"></span></p>
+          <p class="small text-muted">Page d’installation : <span id="preview-description"></span></p>
+          <div class="apple-preview" id="apple-preview">
+            <div class="apple-preview-header"><img class="apple-preview-logo" id="preview-logo" alt=""><span id="preview-brand"></span></div>
+            <div class="apple-preview-strip" id="preview-strip">
+              <div class="apple-preview-value" id="preview-primary"></div>
+              <div class="apple-preview-label" id="preview-label"></div>
+            </div>
+            <div class="apple-preview-bottom">
+              <div class="apple-preview-label" id="preview-secondary-label"></div>
+              <div class="apple-preview-value" id="preview-secondary"></div>
+            </div>
+            <div class="apple-preview-back small" id="preview-back"></div>
+          </div>
+          <p class="small text-muted mt-2">Icône des notifications :
+            <img id="preview-icon" alt="" width="29" height="29" style="object-fit: contain">
+          </p>
+          <h6 class="mt-4">Simuler la progression</h6>
+          {% for track in config.get('tracks', []) %}
+          <div class="mb-2">
+            <label for="preview_points_{{ loop.index0 }}" class="form-label">{{ track.get('name', track.id) }} : points acquis</label>
+            <input id="preview_points_{{ loop.index0 }}" type="number" min="0" value="0" class="form-control preview-points">
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  </form>
+</div>
+<script id="apple-preview-data" type="application/json">{{ {
+  'tracks': config.get('tracks', []),
+  'rewards': config.get('rewards', []),
+  'logo_url': url_for('admin.apple_appearance_image', kind='logo', v=revision),
+  'strip_url': url_for('admin.apple_appearance_image', kind='strip', v=revision),
+  'icon_url': url_for('admin.apple_appearance_image', kind='icon', v=revision),
+  'logo_default_url': url_for('admin.apple_appearance_image', kind='logo', source='config', v=revision),
+  'strip_default_url': url_for('admin.apple_appearance_image', kind='strip', source='config', v=revision),
+  'icon_default_url': url_for('admin.apple_appearance_image', kind='icon', source='config', v=revision),
+  'icon_builtin_url': url_for('admin.apple_appearance_image', kind='icon', source='builtin', v=revision),
+  'removed_images': removed_images
+}|tojson }}</script>
+{% endblock %}
+{% block extra_scripts %}
+<script src="{{ url_for('static', filename='js/apple_appearance.js') }}"></script>
+{% endblock %}

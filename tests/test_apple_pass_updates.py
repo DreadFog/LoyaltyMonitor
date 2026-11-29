@@ -58,13 +58,24 @@ class ApplePassUpdateTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         config_path = Path(directory.name) / "loyalty.json"
         config_path.write_text(json.dumps({
-            "tracks": [{"id": "medium", "name": "Petites"}, {"id": "large", "name": "Grandes"}],
+            "tracks": [
+                {"id": "medium", "name": "Petites"},
+                {"id": "large", "name": "Grandes", "apple_wallet_priority": 1},
+            ],
             "actions": [{"id": "large_pizza", "track_id": "large", "name": "Large", "points": 1}],
             "rewards": [
                 {"id": "small", "name": "Small reward", "track_id": "medium", "points_required": 10,
-                 "status_template": "Encore {remaining} petite(s) pizza(s) !"},
+                 "status_template": "Encore {remaining} petite(s) pizza(s) !",
+                 "apple_wallet_messages": {
+                     "singular": "petite pizza", "plural": "petites pizzas",
+                     "complete": "Prochaine petite pizza offerte !",
+                 }},
                 {"id": "large", "name": "Large reward", "track_id": "large", "points_required": 10,
-                 "status_template": "Encore {remaining} grande(s) pizza(s) !"},
+                 "status_template": "Encore {remaining} grande(s) pizza(s) !",
+                 "apple_wallet_messages": {
+                     "singular": "grande pizza", "plural": "grandes pizzas",
+                     "complete": "Prochaine grande pizza offerte !",
+                 }},
             ],
         }), encoding="utf-8")
         self.app.config["LOYALTY_CONFIG_PATH"] = str(config_path)
@@ -202,8 +213,19 @@ class ApplePassUpdateTests(unittest.TestCase):
         updated = self.visitor.get(self.pass_path, headers=self.headers)
         with zipfile.ZipFile(io.BytesIO(updated.data)) as archive:
             card = json.loads(archive.read("pass.json"))["storeCard"]
-        self.assertEqual(card["secondaryFields"][0]["value"], "5 — Encore 5 petite(s) pizza(s) !")
-        self.assertEqual(card["auxiliaryFields"][0]["value"], "4 — Encore 6 grande(s) pizza(s) !")
+        self.assertEqual(card["primaryFields"][0]["value"], "Plus que 5 petites pizzas !")
+        self.assertEqual(card["secondaryFields"][0]["value"], "Encore 6 grandes pizzas !")
+        response = staff.post(
+            "/customers/customer-1/add-points",
+            json={"action_id": "large_pizza", "delta": 1},
+            headers={"X-CSRFToken": csrf},
+        )
+        self.assertEqual(response.status_code, 200)
+        updated = self.visitor.get(self.pass_path, headers=self.headers)
+        with zipfile.ZipFile(io.BytesIO(updated.data)) as archive:
+            card = json.loads(archive.read("pass.json"))["storeCard"]
+        self.assertEqual(card["primaryFields"][0]["value"], "Plus que 5 grandes pizzas !")
+        self.assertEqual(card["secondaryFields"][0]["value"], "Plus que 5 petites pizzas !")
         self.assertGreaterEqual(ApplePushJob.query.count(), 2)
 
     def test_batch_and_redemption_enqueue_updates(self):
@@ -229,6 +251,35 @@ class ApplePassUpdateTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(ApplePushJob.query.count(), 3)
         self.assertEqual(db.session.get(Customer, "customer-1").track_points, {"medium": 0, "large": 5})
+
+    def test_customer_contact_edits_enqueue_apple_updates(self):
+        self.assertEqual(self.register().status_code, 201)
+        appearance = Path(self.app.config["LOYALTY_CONFIG_PATH"]).parent / "appearance"
+        appearance.mkdir()
+        (appearance / "appearance.json").write_text(json.dumps({"fields": {"primary": {
+            "label": {"source": "default", "text": ""},
+            "value": {"source": "customer_email", "text": ""},
+        }}}), encoding="utf-8")
+        self.app.config["APPLE_WALLET_CUSTOMIZATION_DIR"] = str(appearance)
+        staff = self.app.test_client()
+        with staff.session_transaction() as session:
+            session["_user_id"] = "1"
+            session["_fresh"] = True
+        csrf = staff.get("/test-csrf").get_data(as_text=True)
+        original_tag = self.apple_pass.update_tag
+        response = staff.post(
+            "/customers/customer-1/edit",
+            data={"first_name": "Customer", "last_name": "", "email": "new@example.com",
+                  "phone_number": "", "csrf_token": csrf},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertGreater(self.apple_pass.update_tag, original_tag)
+        self.assertEqual(db.session.get(Customer, "customer-1").email, "new@example.com")
+        self.assertEqual(ApplePushJob.query.count(), 2)
+        updated = self.visitor.get(self.pass_path, headers=self.headers)
+        with zipfile.ZipFile(io.BytesIO(updated.data)) as archive:
+            card = json.loads(archive.read("pass.json"))["storeCard"]
+        self.assertEqual(card["primaryFields"][0]["value"], "new@example.com")
 
     def test_google_only_customer_can_still_add_points(self):
         db.session.delete(self.apple_pass)
